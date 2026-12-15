@@ -156,13 +156,18 @@ export function idleBoard(options: {
         })),
       ),
   );
-  const compat = { subagents, subagentTimeline } as unknown as PaseoCompat;
+  const hasStoredHistory = vi.fn(async () => true);
+  const compat = {
+    hasStoredHistory,
+    subagents,
+    subagentTimeline,
+  } as unknown as PaseoCompat;
   // A restart keeps the daemon and the stored data but loses every in-memory cache.
   const build = () => {
     const host = new PaseoHost(
       api as unknown as PaseoApi,
       compat,
-      { serverId: "fixture-host", version: "0.15.2" },
+      { serverId: "fixture-host", version: "0.19.0" },
       (id, agentsChanged, conversationChanged) =>
         agentsChanged
           ? board.agentsChanged(id)
@@ -201,6 +206,7 @@ export function idleBoard(options: {
     observers,
     archive,
     refetch,
+    hasStoredHistory,
     subagents,
     subagentTimeline,
     calls,

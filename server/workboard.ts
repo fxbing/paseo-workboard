@@ -44,12 +44,13 @@ import {
   type WatchResult,
 } from "../shared/rpc";
 import { BoardView } from "./board-view";
-import type {
-  Agent,
-  ConversationEvidence,
-  Host,
-  Inventory,
-  Workspace,
+import {
+  HistoryUnavailable,
+  type Agent,
+  type ConversationEvidence,
+  type Host,
+  type Inventory,
+  type Workspace,
 } from "./host";
 import type { Store } from "./store";
 
@@ -69,8 +70,7 @@ interface WorkspaceConversation {
   reason: ConversationReason | null;
   agents: ConversationAgent[];
   /**
-   * The recorded time at which this workspace would become due, set only when the single thing
-   * keeping its gate unknown is an idle parent whose children were deliberately not listed.
+   * Baseline for the rule delay when only skipped child listings keep the gate unknown.
    * It schedules an archive recheck and never authorizes an archive.
    */
   recheckAt: string | null;
@@ -92,10 +92,7 @@ const REASON_ORDER: ConversationReason[] = [
 function agentRows(agents: readonly Agent[]): string {
   const idle = new Set(
     agents
-      .filter(
-        (a) =>
-          !a.parentAgentId && !a.archivedAt && !isActiveActivity(a.activity),
-      )
+      .filter((a) => !a.parentAgentId && !isActiveActivity(a.activity))
       .map((a) => a.id),
   );
   return JSON.stringify(
@@ -223,12 +220,12 @@ export class Workboard {
   private workspaceEpochs = new Map<string, number>();
   private bindingInFlight = new Set<string>();
   private queuedStarts = new Map<string, number>();
-  /**
-   * Per workspace, when an idle parent's skipped children are the only thing keeping its gate
-   * unknown: the recorded time it becomes due. Rebuilt by every reconcile, so a restart loses
-   * nothing; it only schedules a recheck and never authorizes an archive.
-   */
-  private recheckHints = new Map<string, string>();
+  // A verified reply can postpone another read while the directory is unchanged.
+  // Neither a cached reply nor a directory hint can authorize an archive.
+  private recheckHints = new Map<
+    string,
+    { at: string; verifiedRows?: string }
+  >();
   /** First trustworthy empty inventory in this process, never a task edit timestamp. */
   private emptySince = new Map<string, string>();
   private emptyRevision = 0;
@@ -633,7 +630,7 @@ export class Workboard {
               : null,
           recheckAt:
             task.workspaceId && !task.archived && !task.autoArchivePaused
-              ? (this.recheckHints.get(task.workspaceId) ?? null)
+              ? (this.recheckHints.get(task.workspaceId)?.at ?? null)
               : null,
           agents: agents.map((a) => ({
             id: a.id,
@@ -684,9 +681,15 @@ export class Workboard {
         this.now(),
         workspace.id,
       );
-      if (evidence.recheckAt)
-        this.recheckHints.set(workspace.id, evidence.recheckAt);
-      else this.recheckHints.delete(workspace.id);
+      const priorHint = this.recheckHints.get(workspace.id);
+      if (!evidence.recheckAt) this.recheckHints.delete(workspace.id);
+      else if (
+        priorHint?.verifiedRows &&
+        priorHint.verifiedRows === agentRows(agents) &&
+        Date.parse(priorHint.at) > Date.parse(evidence.recheckAt)
+      )
+        evidence.recheckAt = priorHint.at;
+      else this.recheckHints.set(workspace.id, { at: evidence.recheckAt });
       if (previous && this.archiveDeferrals.has(previous.id)) {
         const kind = groupKind(
           resolveStage(
@@ -999,10 +1002,9 @@ export class Workboard {
     }
   }
   /**
-   * Combine every agent's evidence into one display time and one archive gate. Only a full
-   * exact read of every agent and every provider child can claim an exact time; anything
-   * else keeps the newest observed bound for display. The archive gate needs a bound for
-   * every agent and child; an incomplete inventory leaves it unknown.
+   * Combine conversation evidence for display, scheduling and archive verification.
+   * Every nonempty timeline must yield an exact message time to verify an archive.
+   * An incomplete child inventory leaves the gate unknown.
    */
   private async observe(
     agents: readonly Agent[],
@@ -1069,6 +1071,7 @@ export class Workboard {
       reasons.add(unresolvedReason);
     }
     let skipped = false;
+    let schedule: number | null = null;
     const recordedById = new Map(
       (previous?.conversationAgents ?? []).map((entry) => [entry.id, entry]),
     );
@@ -1083,10 +1086,7 @@ export class Workboard {
         blocked = true;
         if (!agent.parentIdle || options.recheck) hardBlocked = true;
       }
-      if (
-        agent.childEnumeration === "refused" ||
-        agent.childEnumeration === "unavailable"
-      ) {
+      if (agent.childEnumeration === "unavailable") {
         reasons.add("child-enumeration-unavailable");
         // Parent activity does not bound a child that could not be listed.
         blocked = true;
@@ -1109,6 +1109,11 @@ export class Workboard {
         else lower = Math.max(lower ?? time, time);
       }
       const activity = isChild ? null : Date.parse(agent.updatedAt);
+      // Prefer each parent's recorded user message for scheduling. Metadata can change
+      // without a conversation. Fall back to activity only for a parent without a message.
+      const hint = time ?? activity;
+      if (hint !== null && Number.isFinite(hint))
+        schedule = Math.max(schedule ?? hint, hint);
       if (activity !== null && Number.isFinite(activity))
         upper = Math.max(upper ?? activity, activity);
       if (conversation.gate !== "unknown" && conversation.gateAt !== null) {
@@ -1164,13 +1169,19 @@ export class Workboard {
       const time = kept ? Date.parse(kept) : NaN;
       if (Number.isFinite(time)) lower = Math.max(lower ?? time, time);
     }
-    if (lower !== null) upper = Math.max(upper ?? lower, lower);
-    // Derived after the vanished children folded in: their reasons and their time decide whether
-    // this workspace can claim an exact time or the absence of any conversation at all.
+    if (lower !== null) {
+      upper = Math.max(upper ?? lower, lower);
+      schedule = Math.max(schedule ?? lower, lower);
+    }
+    // A verified empty timeline contributes no messages. A missing timeline or a
+    // vanished child must never be treated as empty.
     const exact =
-      readings.length > 0 &&
+      lower !== null &&
       reasons.size === 0 &&
-      readings.every(({ conversation }) => conversation.gate === "exact");
+      readings.every(
+        ({ conversation }) =>
+          conversation.gate === "exact" || conversation.display === "none",
+      );
     const noConversation =
       readings.length > 0 &&
       reasons.size === 0 &&
@@ -1210,8 +1221,8 @@ export class Workboard {
       reason: exact || noConversation ? null : reason,
       agents: agentsEvidence,
       recheckAt:
-        skipped && !hardBlocked && upper !== null
-          ? new Date(upper).toISOString()
+        skipped && !hardBlocked && schedule !== null
+          ? new Date(schedule).toISOString()
           : null,
     };
   }
@@ -1222,11 +1233,14 @@ export class Workboard {
   private async verifyConversation(
     candidate: Task,
     agents: readonly Agent[],
-  ): Promise<{ gate: string | null; agents: readonly Agent[] }> {
+  ): Promise<{
+    gate: string | null;
+    agents: readonly Agent[];
+    issue?: string;
+  }> {
     let checked = agents;
     try {
-      // The recheck is the one place that loads an idle agent: it lists every idle parent's
-      // children and reads the idle histories, and a failed or overtaken listing rejects.
+      // A failed or overtaken listing rejects the entire check.
       checked = await this.host.recheckAgents(agents);
       const evidence = await this.observe(
         checked,
@@ -1262,17 +1276,29 @@ export class Workboard {
           if (!task.conversationAgents.some((e) => e.id === id))
             task.conversationAgents.push(entry);
       });
-      const at = archiveGate({
-        conversationGateAt: evidence.gateAt,
-        conversationGateEvidence: evidence.gate,
-      });
+      // A metadata bound can schedule a read, but never stand in for a failed read.
+      // The independently observed zero-agent period keeps its own upper bound.
+      const at =
+        checked.length && evidence.gate !== "exact"
+          ? null
+          : archiveGate({
+              conversationGateAt: evidence.gateAt,
+              conversationGateEvidence: evidence.gate,
+            });
       const gate = at === null ? NaN : Date.parse(at);
       return {
         gate: Number.isFinite(gate) ? new Date(gate).toISOString() : null,
         agents: checked,
       };
-    } catch {
-      return { gate: null, agents };
+    } catch (error) {
+      return {
+        gate: null,
+        agents,
+        issue:
+          error instanceof HistoryUnavailable
+            ? "history-unavailable"
+            : "conversation-unknown",
+      };
     }
   }
   private async syncPins(
@@ -2314,7 +2340,7 @@ export class Workboard {
       const gate =
         archiveGate(task) ??
         (task.workspaceId
-          ? (this.recheckHints.get(task.workspaceId) ?? null)
+          ? (this.recheckHints.get(task.workspaceId)?.at ?? null)
           : null);
       // Missing evidence is not proof that an enabled rule is no longer due.
       if (
@@ -2472,10 +2498,9 @@ export class Workboard {
         !task.autoArchivePaused &&
         !task.binding &&
         task.issue !== "archive-restored-workspace-unavailable" &&
-        (archiveGate(task) ?? this.recheckHints.get(id) ?? null) !== null &&
         isArchiveDue(
           kind,
-          archiveGate(task) ?? this.recheckHints.get(id) ?? null,
+          archiveGate(task) ?? this.recheckHints.get(id)?.at ?? null,
           this.now(),
           archiveDelayFor(settings, kind),
         ) &&
@@ -2535,7 +2560,7 @@ export class Workboard {
       if (gate === null) {
         await this.deferArchive(
           candidate,
-          "conversation-unknown",
+          verified.issue ?? "conversation-unknown",
           workspace,
           agents,
         );
@@ -2552,8 +2577,11 @@ export class Workboard {
           ),
         )
       ) {
-        // Newer evidence moves the next check: the recorded time now includes it.
-        if (gate) this.recheckHints.set(id, gate);
+        if (agents.length)
+          this.recheckHints.set(id, {
+            at: gate,
+            verifiedRows: agentRows(agents),
+          });
         this.archiveDeferrals.delete(candidate.id);
         continue;
       }
@@ -2584,7 +2612,9 @@ export class Workboard {
               data.settings.groups.find((group) => group.id === stage) ?? null,
             startedAt: this.stamp(),
             archivedAt: null,
-            lastConversationAt: candidate.lastConversationAt,
+            lastConversationAt: agents.length
+              ? gate
+              : candidate.lastConversationAt,
             detail: "Archive intent persisted; native result not yet known",
           };
         });

@@ -16,9 +16,9 @@ runner 会打包当前 checkout，将解包后的 tarball（不含开发依赖�
 
 升级测试会临时停用 Workboard，保存其 settings 文件，再写入固定的 schema 8 JSON 夹具，包含一个草稿及一个带合并草稿的已归档任务。启用插件会经过宿主的迁移与 JSON 校验；测试检查持久化记录，并 reload 插件确认记录仍然可用。继续其它测试前会恢复原 settings。夹具关闭自动归档和侧边栏置顶。
 
-集成套件之后，runner 还会检查 Workboard 不会唤醒空闲 Agent（`scripts/check-idle-wake.mjs`）：创建空闲的 fixture Agent，重启 daemon 使它们都未加载，让 Workboard 启动并完成一次定时期限检查，然后在 daemon 日志里出现 `clientId: plugin:paseo-workboard` 的 `Agent resumed from persistence` 时判定失败。脚本自己发出的对照请求必须记录一次这样的恢复，所以措辞不同的宿主会失败，而不是悄悄通过。fixture provider 没有 provider 子 Agent，空闲 parent 的子 Agent 只由单元测试覆盖；套件的 Agent 总是刚创建的，所以在真实时钟下也无法端到端归档空闲 fixture。
+集成套件之后，runner 还会检查 Workboard 不会唤醒空闲 Agent（`scripts/check-idle-wake.mjs`）：创建空闲的 fixture Agent，重启 daemon 使它们都未加载，让 Workboard 启动并完成一次定时期限检查，然后在 daemon 日志里出现 `clientId: plugin:paseo-workboard` 的 `Agent resumed from persistence` 时判定失败。读取已保存的时间线可以不加载 provider，因此脚本会显式重新加载一个测试 Agent，并要求日志中有该 Agent 的恢复记录作为对照。fixture provider 没有 provider 子 Agent，空闲 parent 的子 Agent 只由单元测试覆盖；套件的 Agent 总是刚创建的，所以在真实时钟下也无法端到端归档空闲 fixture。
 
-因此 runner 随后会以 `WORKBOARD_TEST_CLOCK_OFFSET_MS`（40 天）重启 daemon，再运行一遍套件（此模式只运行端到端归档组），带 `--ui` 时再运行浏览器测试。偏移只影响 Workboard 自己的时钟，使空闲 fixture 被视为旧对话；它只在 Paseo home 是带 `.paseo-workboard-integration` 标记的临时目录时生效，否则静默使用真实时钟。要在自己带标记的测试 home 里运行该组，请用该变量启动 daemon，并为 `npm run test:integration` 导出同一变量；不要对个人 daemon 设置它。
+因此 runner 随后会以 `WORKBOARD_TEST_CLOCK_OFFSET_MS`（40 天）重启 daemon，再运行一遍套件（此模式只运行端到端归档组），带 `--ui` 时再运行浏览器测试。偏移只影响 Workboard 自己的时钟，使空闲和已归档 fixture Agent 的对话都超过等待期限；它只在 Paseo home 是带 `.paseo-workboard-integration` 标记的临时目录时生效，否则静默使用真实时钟。要在自己带标记的测试 home 里运行该组，请用该变量启动 daemon，并为 `npm run test:integration` 导出同一变量；不要对个人 daemon 设置它。
 
 runner 在偏移运行中还设置 `WORKBOARD_TEST_CLOCK_FILE=1`。此模式可在同一个带标记的临时 home 内写入固定文件 `.workboard-clock-offset-ms`，内容为非负整数毫秒偏移。时钟只接受向前的变化；文件缺失、内容无效或偏移减小时保留上次有效值。服务端时钟和快照偏移使用同一当前值。因此套件可以先观察零 Agent，再创建并删除真实 Agent，验证自动归档等待新的空观测期限，无需重启插件或修改持久化证据。未显式启用该测试模式时，不读取时钟文件。
 

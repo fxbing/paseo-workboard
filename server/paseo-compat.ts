@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 import { defineRpc } from "@getpaseo/plugin";
 import type {
   PluginHandlerContext,
@@ -260,6 +263,34 @@ export class PaseoCompat {
     if (!pinned && result.pinnedAt !== null)
       throw new Error("Paseo did not remove the workspace pin");
     return result.pinnedAt;
+  }
+  /**
+   * Paseo's loadAgentHistory can resume the provider to import a missing timeline, even
+   * for a child listing. The directory API does not expose hasStoredHistory. Mirror only
+   * that root-scope existence check, leaving all conversation reads to the host.
+   */
+  async hasStoredHistory(
+    serverId: string,
+    agentIds: readonly string[],
+  ): Promise<boolean> {
+    const home = process.env.PASEO_HOME || path.join(homedir(), ".paseo");
+    if (
+      !path.isAbsolute(home) ||
+      readFileSync(path.join(home, "server-id"), "utf8").trim() !== serverId
+    )
+      return false;
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(path.join(home, "paseo.db"), {
+      readOnly: true,
+    });
+    try {
+      const root = db.prepare(
+        "SELECT 1 FROM timeline_scopes WHERE agent_id = ? AND subagent_id IS NULL",
+      );
+      return agentIds.every((id) => root.get(id) !== undefined);
+    } finally {
+      db.close();
+    }
   }
   async subagents(parentAgentId: string) {
     const result = z

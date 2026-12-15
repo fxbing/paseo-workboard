@@ -35,7 +35,6 @@ export type ProviderChild = Awaited<
 >[number];
 interface ChildRecord {
   parentUpdatedAt: string;
-  seenWhileLive: boolean;
   children: ProviderChild[];
   refused: boolean;
   retryAt?: number;
@@ -72,14 +71,9 @@ export type Agent = Pick<
     parentAgentId?: string;
     delegatedBy?: string;
     subagentId?: string;
-    /**
-     * Whether this parent's provider children could be listed in this inventory. `skipped`
-     * means the parent is idle and listing was left out on purpose: Paseo loads an agent before
-     * answering a per-agent request, so a refresh must not resume it. Unlike `unavailable`, it
-     * is never retried, and only the archive recheck lists such a parent.
-     */
-    childEnumeration?: "complete" | "refused" | "unavailable" | "skipped";
-    /** A provider child of an idle, unarchived parent; reading it would load that parent. */
+    /** Refresh skips idle and archived parents. Only a due archive recheck lists them. */
+    childEnumeration?: "complete" | "unavailable" | "skipped";
+    /** Cached child of a skipped parent. Its current state requires a fresh listing. */
     parentIdle?: boolean;
   };
 /**
@@ -111,10 +105,8 @@ export interface Host {
     options?: { recheck?: boolean },
   ): Promise<ConversationEvidence>;
   /**
-   * Archive recheck only: list the provider children of every idle parent among `agents`
-   * (this loads that parent) and return the agents with those children filled in. Rejects
-   * when a listing fails or is overtaken by an invalidation, so a caller never trusts a
-   * partial or stale inventory.
+   * At recheck, verify stored histories before listing idle and archived parents' children.
+   * Reject a failed or invalidated listing to keep partial inventories out of archive decisions.
    */
   recheckAgents(agents: readonly Agent[]): Promise<Agent[]>;
   setLabel(
@@ -198,6 +190,7 @@ const normalizeProject = (
 
 /** Caught by the archive recheck, which defers; it never reaches a user. */
 class ChildInventoryChanged extends Error {}
+export class HistoryUnavailable extends Error {}
 
 export class PaseoHost implements Host {
   private subscriptions: Array<() => Promise<void>> = [];
@@ -547,13 +540,11 @@ export class PaseoHost implements Host {
       if (!agent.workspaceId || !this.workspaceCache.has(agent.workspaceId))
         continue;
       const record = await this.childRecord(agent);
-      const idle = !agent.archivedAt && !isActiveAgent(agent);
+      const idle = !isActiveAgent(agent);
       agent.childEnumeration = idle
         ? "skipped"
         : record.refused
-          ? agent.archivedAt
-            ? "refused"
-            : "unavailable"
+          ? "unavailable"
           : "complete";
       for (const child of record.children) {
         const entry = this.childAgent(agent, child, idle);
@@ -567,25 +558,20 @@ export class PaseoHost implements Host {
     if (revision !== this.childRevision)
       for (const agent of agentMap.values())
         if (agent.childEnumeration && agent.childEnumeration !== "skipped")
-          agent.childEnumeration = agent.archivedAt ? "refused" : "unavailable";
+          agent.childEnumeration = "unavailable";
     return structuredClone({
       workspaces,
       agents: [...agentMap.values()],
       projects: [...this.projectCache.values()],
     });
   }
-  /**
-   * Provider children are cached per parent activity. A failed live listing is retried
-   * after one refresh interval; archived parents cannot be re-listed at all.
-   */
+  /** Only active parents are listed during refresh. Retry a failed listing after a minute. */
   private async childRecord(agent: Agent): Promise<ChildRecord> {
     const cached = this.childRecords.get(agent.id);
-    // Listing an idle parent's children would load it, so a refresh keeps what it has.
-    if (!agent.archivedAt && !isActiveAgent(agent))
+    if (!isActiveAgent(agent))
       return (
         cached ?? {
           parentUpdatedAt: agent.updatedAt,
-          seenWhileLive: false,
           children: [],
           refused: true,
         }
@@ -593,37 +579,24 @@ export class PaseoHost implements Host {
     if (
       cached &&
       cached.parentUpdatedAt === agent.updatedAt &&
-      (agent.archivedAt
-        ? cached.refused
-        : !cached.refused || Date.now() < (cached.retryAt ?? 0))
+      (!cached.refused || Date.now() < (cached.retryAt ?? 0))
     )
       return cached;
     const revision = this.childRevision;
     let record: ChildRecord;
-    if (agent.archivedAt) {
+    try {
       record = {
         parentUpdatedAt: agent.updatedAt,
-        seenWhileLive: false,
+        children: await this.compat.subagents(agent.id),
+        refused: false,
+      };
+    } catch {
+      record = {
+        parentUpdatedAt: agent.updatedAt,
         children: cached?.children ?? [],
         refused: true,
+        retryAt: Date.now() + 60_000,
       };
-    } else {
-      try {
-        record = {
-          parentUpdatedAt: agent.updatedAt,
-          seenWhileLive: true,
-          children: await this.compat.subagents(agent.id),
-          refused: false,
-        };
-      } catch {
-        record = {
-          parentUpdatedAt: agent.updatedAt,
-          seenWhileLive: false,
-          children: cached?.children ?? [],
-          refused: true,
-          retryAt: Date.now() + 60_000,
-        };
-      }
     }
     // An old in-flight response is neither a complete inventory nor a reusable cache.
     if (revision !== this.childRevision) return { ...record, refused: true };
@@ -632,22 +605,39 @@ export class PaseoHost implements Host {
   }
   async recheckAgents(agents: readonly Agent[]): Promise<Agent[]> {
     if (this.disposed) throw new Error("Workboard stopped");
+    const revision = this.childRevision;
+    const idle = agents.filter(
+      (agent) => !agent.parentAgentId && !isActiveAgent(agent),
+    );
+    if (idle.length) {
+      const stored = await this.compat
+        .hasStoredHistory(
+          this.identity.serverId,
+          idle.map((agent) => agent.id),
+        )
+        .catch((cause) => {
+          throw new HistoryUnavailable("Cannot verify stored timelines", {
+            cause,
+          });
+        });
+      if (!stored) throw new HistoryUnavailable();
+    }
+    if (revision !== this.childRevision || this.disposed)
+      throw new ChildInventoryChanged();
     const result: Agent[] = [];
     for (const agent of agents) {
       if (agent.parentAgentId) continue;
       const children = agents.filter((a) => a.parentAgentId === agent.id);
-      if (agent.archivedAt || isActiveAgent(agent)) {
+      if (isActiveAgent(agent)) {
         result.push(agent, ...children);
         continue;
       }
-      const revision = this.childRevision;
       const listed = await this.compat.subagents(agent.id);
       // An event during the listing makes it an unreliable inventory, like a refresh's.
       if (revision !== this.childRevision || this.disposed)
         throw new ChildInventoryChanged();
       const record: ChildRecord = {
         parentUpdatedAt: agent.updatedAt,
-        seenWhileLive: true,
         children: listed,
         refused: false,
       };
@@ -685,12 +675,7 @@ export class PaseoHost implements Host {
     const value = await this.api.workspaces.ref(id).refresh();
     return value ? normalize(value) : null;
   }
-  /**
-   * Read one agent's conversation evidence. `recheck` is opt-in. Paseo loads an agent before
-   * it answers any per-agent request, so a refresh reads active agents only: an idle agent, an
-   * archived one and a child of an idle parent answer from recorded bounds. An archived history
-   * is also re-projected on every read (7.2-19.3s for pi). Only the archive recheck reads them.
-   */
+  /** A refresh uses recorded bounds for idle and archived parents and skips their children. */
   async conversation(
     agent: Agent,
     now: number,
@@ -742,8 +727,6 @@ export class PaseoHost implements Host {
         reason,
       };
     };
-    if (agent.archivedAt && !options.recheck)
-      return evidenceFor(recordedLower, null);
     if (!options.recheck && !isChild && !isActiveAgent(agent))
       return evidenceFor(recordedLower, null);
     if (!options.recheck && agent.parentIdle)
@@ -768,8 +751,7 @@ export class PaseoHost implements Host {
             if (page.agent) {
               if (page.agent.id !== agent.id)
                 throw new Error("Timeline agent mismatch");
-              // Recheck may have loaded an idle runtime. Preserve the pre-read bound
-              // so timestamps assigned by that hydration cannot become evidence.
+              // Keep the preflight bound immutable while checking for replay stamps.
               if (!options.recheck) observedAgent = normalizeAgent(page.agent);
             }
             return page;

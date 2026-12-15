@@ -117,11 +117,15 @@ The candidate list uses the proposed settings and refreshes with board evidence,
 
 Upgrading from the former master switch retains each rule's effective state: if the master was off, both rules stay off; if it was on, each rule keeps its enabled state. All waiting periods are retained.
 
-A task becomes due only when its rule is enabled and its last verified user or assistant conversation is strictly older than the period. When the exact time is unavailable, a proven upper bound from Paseo's recorded activity can be used and is labeled as a conservative upper bound. Label changes, task edits, tool calls, import times, and displayed `≥` bounds are not archive evidence.
+For a workspace with Agents, automatic archive requires an enabled rule and a verified last user or assistant message strictly older than the waiting period. Changing a label or editing the task does not reset the conversation clock. A tool call, an import time or a displayed bound alone cannot authorize archive.
 
 When a workspace has zero Agents, the first trustworthy empty observation starts a conservative waiting period. Its displayed `≤` time is an upper bound, not the exact last conversation time. Further empty observations, task edits and label changes keep that time. An Agent appearing or an Agent/provider lifecycle event resets it, including creation and deletion between refreshes. Restart, disconnect, subscription failure or resnapshot, or an inventory read failure also restart the period from the next trustworthy empty observation. Already recorded children or unresolved child enumeration still postpone archive after the last Agent is deleted.
 
-Workboard does not read an idle Agent's history on each refresh, because Paseo would resume that Agent's provider process. An idle Agent's card shows a `≥` or `≤` bound with a note that its provider children were not listed because the Agent is idle. When such a task's recorded time is older than the period, Workboard checks it once before archiving: it lists the sub-agents and reads the idle Agent and each sub-agent. That check can load the idle Agent; later cleanup depends on the Paseo version and its idle-runtime settings. A failed check delays the archive and is retried with a growing wait; a recent conversation it finds postpones the next check. The confirmation shown before a rule is enabled or shortened also lists such idle tasks whose recorded time is already older than the period, because the check may archive them right afterwards. These entries say that the recorded activity is due for a recheck and that the last conversation time has not been verified; they do not show it as a conversation bound.
+Routine refresh skips the histories of idle and archived Agents. Their cards show a recorded bound (`≥` or `≤`). Workboard schedules a recheck from each Agent’s last recorded user message, falling back to activity time when there is no user message time. A more recent child observation also postpones the check. Enabling a rule or shortening its delay lists tasks already due for recheck in the confirmation, because they may be archived immediately after verification.
+
+At recheck, Workboard checks for stored timelines in the daemon database in read-only mode before asking Paseo for the child list and messages. Missing timelines can cause Paseo to resume an old provider session, so Workboard defers and shows a warning. A later check can proceed once Paseo has saved the history. Opening a legacy session in Paseo can itself restore the underlying thread. Only open it if you intend to do so.
+
+A newer assistant or child reply starts the wait from that reply. Unreadable, truncated or replay-stamped history postpones archive. Failed checks retry after one minute, doubling the interval up to one hour.
 
 Older settings use the former shared period for each rule until its period is edited. If an upgrade adds a missing Canceled group, automatic archive pauses because the new label may match existing workspaces; Settings explains why until you re-enable it. Other upgrades retain your archive preference.
 
@@ -158,7 +162,7 @@ When stored data has an unsupported version or cannot be parsed, the board shows
 - The plugin manifest sets the minimum Paseo version. Its internal label bridge may require changes later; see the README installation and limitations notes for the compatibility range.
 - Local filters, view choice, separate board/list collapsed groups, and board column widths are stored per client and host; they are not shared task data.
 - Workspace labels and native archive/pin operations can change outside Workboard. The plugin rechecks state where possible, but native APIs do not provide every atomic operation.
-- Paseo refuses the provider-subagent API for archived parents, and its pi provider replays history without per-row timestamps, so Workboard retains displayed bounds and defers automatic archive when child inventory is incomplete or conversation evidence cannot safely bound parent and child history.
+- Automatic archive depends on Paseo’s stored timelines. If the daemon database or its timeline index cannot be checked, Workboard defers the operation and keeps the displayed conversation bounds.
 
 ## Project grouping and priorities
 

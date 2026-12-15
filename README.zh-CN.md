@@ -6,7 +6,7 @@
 
 Workboard 将活跃 workspace 汇集到同一个看板，每个 workspace 对应一个任务。可以先把想法记为草稿，开始时再创建或关联 workspace，随后在看板或分组列表中跟踪进展。任务状态由你决定；Agent 结束**不会**自动完成任务。
 
-daemon 和客户端均使用 Paseo 0.15.0 或更高版本时，可以从[官方插件目录](https://paseo.sh/zh-CN/plugins/fxbing/workboard)安装已审核的版本。
+daemon 和客户端均使用 Paseo 0.19.0 或更高版本时，可以从[官方插件目录](https://paseo.sh/zh-CN/plugins/fxbing/workboard)安装已审核的版本。
 
 ```sh
 paseo plugin add fxbing/workboard
@@ -58,7 +58,7 @@ paseo plugin add fxbing/workboard
 
 ## 安装
 
-daemon 和客户端 App 均需要 Paseo 0.15.0 或更高版本，详见 [paseo-plugin.json](paseo-plugin.json)。插件作为受信任、未沙箱隔离的代码运行在 daemon 中，请先审阅源码再安装。
+daemon 和客户端 App 均需要 Paseo 0.19.0 或更高版本，详见 [paseo-plugin.json](paseo-plugin.json)。插件作为受信任、未沙箱隔离的代码运行在 daemon 中，请先审阅源码再安装。
 
 也可以从 GitHub 直接安装到当前选中的 Paseo daemon。
 
@@ -107,7 +107,7 @@ npm run format:check
 ## 限制
 
 - 部分标签与 workspace 操作通过 Paseo 内部桥接完成，复用宿主会话并校验响应。manifest 的最低版本不代表兼容所有后续版本，升级前请查看 [GitHub Releases](https://github.com/fxbing/paseo-workboard/releases) 中的升级说明。
-- 自动归档可能停止 Agent 与 terminal，并可能移除托管 worktree。缺少对话证据、子 Agent 清单不完整或状态不安全时会延期。归档页仅显示 Workboard 自动归档，默认显示已归档记录。“撤销归档”通过 Paseo 恢复已归档 workspace；已活跃时无需再次调用原生恢复。在原生界面恢复已完成的自动归档后，刷新会同步状态。两种方式都会暂停自动归档，直到后续更换分组；能否恢复取决于宿主保留的目录和分支。安全检查与恢复选项详见[归档指南](https://github.com/fxbing/paseo-workboard/blob/main/docs/zh-CN/user-guide.md#归档-workspace)。
+- 自动归档可能停止 Agent 与 terminal，并可能移除托管 worktree。Workboard 到期复查空闲和已归档 Agent 时，先以只读方式查询 daemon 数据库，确认 Paseo 已保存时间线，再请求历史。缺少历史、子 Agent 清单不完整或状态不安全时会延期。归档页仅显示 Workboard 自动归档，默认显示已归档记录。“撤销归档”通过 Paseo 恢复已归档 workspace；已活跃时无需再次调用原生恢复。在原生界面恢复已完成的自动归档后，刷新会同步状态。两种方式都会暂停自动归档，直到后续更换分组；能否恢复取决于宿主保留的目录和分支。安全检查与恢复选项详见[归档指南](https://github.com/fxbing/paseo-workboard/blob/main/docs/zh-CN/user-guide.md#归档-workspace)。
 - 标签、归档状态和侧边栏置顶可在 Workboard 外变化。宿主未提供全部原子操作，结果不确定时需要人工核实，不会进行破坏性重试。
 - 支持目标为 Paseo Web 与 Electron 桌面界面，原生移动端不在支持范围内。自动化 UI 冒烟测试以 Chromium 为目标。Electron、长时间边缘自动滚动，以及拖动过程中的 `Escape` 或失焦仍待验证。这些交互均已实现，包括拖动取消。
 

@@ -28,6 +28,7 @@ const attentionIssues = new Set([
   "priority-sync-uncertain",
   "native-archive-unknown",
   "conversation-unknown",
+  "history-unavailable",
   "terminal-open",
   "git-dirty",
   "git-no-upstream",

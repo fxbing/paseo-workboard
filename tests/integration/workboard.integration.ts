@@ -1390,7 +1390,7 @@ describe.skipIf(offsetRun)("isolated Paseo workboard", () => {
     );
   });
 
-  test("preserves an archived parent's display time but blocks archiving when children cannot be listed", async () => {
+  test("schedules a recent archived parent without reading it early", async () => {
     const directory = path.join(
       home,
       "integration-archived-parent",
@@ -1410,6 +1410,7 @@ describe.skipIf(offsetRun)("isolated Paseo workboard", () => {
       cwd: directory,
       workspaceId,
     });
+    await client.refreshAgent(agent.id);
     await client.archiveAgent(agent.id);
     const recorded = (
       await client.fetchAgents({ filter: { includeArchived: true } })
@@ -1461,6 +1462,7 @@ describe.skipIf(offsetRun)("isolated Paseo workboard", () => {
     expect(card.conversationGateEvidence).toBe("unknown");
     expect(card.conversationGateAt).toBeNull();
     expect(card.conversationReason).toBe("child-enumeration-unavailable");
+    expect(card.recheckAt).toBe(recordedAt);
     expect(card.dueAt).toBeNull();
     expect(card.archived).toBeNull();
   });
@@ -1599,9 +1601,13 @@ describe.skipIf(offsetRun)("isolated Paseo workboard", () => {
 describe.runIf(offsetRun)(
   "isolated Paseo workboard with a clock offset",
   () => {
-    test.each(["workboard", "native"] as const)(
-      "archives an old idle fixture conversation and restores through %s",
-      async (recovery) => {
+    test.each([
+      { recovery: "workboard", archivedParent: false },
+      { recovery: "native", archivedParent: false },
+      { recovery: "native", archivedParent: true },
+    ])(
+      "archives a stored conversation (archived parent $archivedParent) and restores through $recovery",
+      async ({ recovery, archivedParent }) => {
         const directory = path.join(
           home,
           "integration-archive",
@@ -1638,6 +1644,8 @@ describe.runIf(offsetRun)(
             )
             .map((entry) => entry.timestamp),
         ).toEqual(["2025-01-02T03:04:05.000Z", "2025-01-02T03:04:06.000Z"]);
+        // Workboard makes the first history request after the parent is archived.
+        if (archivedParent) await client.archiveAgent(agentId);
         await client.setWorkspaceLabel({
           workspaceId,
           label: { name: "task:done", color: "emerald" },
@@ -1660,8 +1668,11 @@ describe.runIf(offsetRun)(
         );
         expect(
           archived.cards.find((card) => card.workspaceId === workspaceId)
-            ?.archived?.status,
-        ).toBe("archived");
+            ?.archived,
+        ).toMatchObject({
+          status: "archived",
+          lastConversationAt: "2025-01-02T03:04:06.000Z",
+        });
         if (recovery === "workboard") {
           await undoNativeArchive(archived, workspaceId);
         } else {

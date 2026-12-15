@@ -537,17 +537,16 @@ it("defers no conversation, recent replies, busy agents, unsafe Git and label co
     }
   }
 });
-it("archives an unreadable history from its recorded upper bound and keeps the reason", async () => {
+it("defers an unreadable history even when its recorded upper bound is old", async () => {
   const { board, host } = dueFixture();
   host.conversation = async () => {
     throw new Error("History missing");
   };
   try {
     await board.start();
-    // Paseo's recorded activity is never earlier than the last message, so gating on it can
-    // only delay an archive; the degraded evidence stays visible on the card.
-    expect(host.archive).toHaveBeenCalledExactlyOnceWith("old");
+    expect(host.archive).not.toHaveBeenCalled();
     expect(board.snapshot().cards[0]).toMatchObject({
+      issue: "conversation-unknown",
       conversationDisplayEvidence: "upper-bound",
       conversationGateEvidence: "upper-bound",
       conversationReason: "timeline-unreadable",
@@ -988,41 +987,38 @@ it.each(["2026-08-02T00:00:00Z", null])(
   },
 );
 
-it.each(["unavailable", "refused"] as const)(
-  "defers an idle parent's archive while child enumeration is %s, including after restart",
-  async (childEnumeration) => {
-    const test = dueFixture();
-    test.inventory.agents[0].childEnumeration = childEnumeration;
-    const resumed = new Workboard(test.host, new Store(test.backing), test.now);
-    try {
-      await test.board.start();
-      expect(test.board.snapshot().cards[0]).toMatchObject({
-        archived: null,
-        lastConversationAt: "2026-08-01T00:00:00.000Z",
-        conversationGateAt: null,
-        conversationGateEvidence: "unknown",
-        conversationReason: "child-enumeration-unavailable",
-      });
-      expect(test.host.archive).not.toHaveBeenCalled();
-      await test.board.refresh();
-      expect(test.board.snapshot().cards[0].conversationGateEvidence).toBe(
-        "unknown",
-      );
-      test.board.dispose();
-      await resumed.start();
-      expect(resumed.snapshot().cards[0].conversationGateEvidence).toBe(
-        "unknown",
-      );
-      expect(test.host.archive).not.toHaveBeenCalled();
-      test.inventory.agents[0].childEnumeration = "complete";
-      await resumed.refresh();
-      expect(test.host.archive).toHaveBeenCalledExactlyOnceWith("old");
-    } finally {
-      test.board.dispose();
-      resumed.dispose();
-    }
-  },
-);
+it("defers archive while child enumeration is unavailable, including after restart", async () => {
+  const test = dueFixture();
+  test.inventory.agents[0].childEnumeration = "unavailable";
+  const resumed = new Workboard(test.host, new Store(test.backing), test.now);
+  try {
+    await test.board.start();
+    expect(test.board.snapshot().cards[0]).toMatchObject({
+      archived: null,
+      lastConversationAt: "2026-08-01T00:00:00.000Z",
+      conversationGateAt: null,
+      conversationGateEvidence: "unknown",
+      conversationReason: "child-enumeration-unavailable",
+    });
+    expect(test.host.archive).not.toHaveBeenCalled();
+    await test.board.refresh();
+    expect(test.board.snapshot().cards[0].conversationGateEvidence).toBe(
+      "unknown",
+    );
+    test.board.dispose();
+    await resumed.start();
+    expect(resumed.snapshot().cards[0].conversationGateEvidence).toBe(
+      "unknown",
+    );
+    expect(test.host.archive).not.toHaveBeenCalled();
+    test.inventory.agents[0].childEnumeration = "complete";
+    await resumed.refresh();
+    expect(test.host.archive).toHaveBeenCalledExactlyOnceWith("old");
+  } finally {
+    test.board.dispose();
+    resumed.dispose();
+  }
+});
 
 it.each([true, false])(
   "keeps a child without a message time unsafe after v6 migration, seenWhileLive: %s",

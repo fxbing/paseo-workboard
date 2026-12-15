@@ -313,14 +313,170 @@ it("treats a child that disappears from an active parent's complete listing as v
   }
 });
 
-it("keeps archived parents out of the idle recheck", async () => {
+const RECENT = "2026-09-21T00:00:00.000Z";
+
+it.each([null, RECENT])(
+  "rechecks old messages despite a metadata edit (archivedAt %s)",
+  async (archivedAt) => {
+    const test = idleBoard({
+      agents: [agent("parent", RECENT, { lastUserMessageAt: OLD, archivedAt })],
+      children: { parent: [child(RECENT)] },
+      history: { parent: [OLD], "parent/child": ["2026-08-02T00:00:00.000Z"] },
+    });
+    try {
+      await test.board.start();
+      expect(test.calls()).toEqual({
+        lists: ["parent"],
+        timelines: ["parent"],
+        childTimelines: ["parent/child"],
+      });
+      expect(test.archive).toHaveBeenCalledExactlyOnceWith("old");
+      expect(test.board.snapshot().cards[0].archived?.lastConversationAt).toBe(
+        "2026-08-02T00:00:00.000Z",
+      );
+    } finally {
+      test.board.dispose();
+    }
+  },
+);
+
+it("waits for the latest assistant reply and rechecks it again strictly after the delay", async () => {
   const test = idleBoard({
-    agents: [agent("parent", OLD, { archivedAt: "2026-09-01T00:00:00.000Z" })],
-    history: { parent: [OLD] },
+    agents: [agent("parent", RECENT, { lastUserMessageAt: OLD })],
+    history: { parent: [OLD, RECENT] },
   });
   try {
     await test.board.start();
-    expect(test.calls().lists).toEqual([]);
+    expect(test.calls().timelines).toEqual(["parent"]);
+    expect(test.board.snapshot().cards[0].recheckAt).toBe(RECENT);
+    test.clearCalls();
+    test.advance(28 * 86400000);
+    await test.board.refresh();
+    expect(test.calls()).toEqual(none);
+    expect(test.archive).not.toHaveBeenCalled();
+    test.advance(1);
+    await test.board.refresh();
+    expect(test.calls().timelines).toEqual(["parent"]);
+    expect(test.archive).toHaveBeenCalledExactlyOnceWith("old");
+  } finally {
+    test.board.dispose();
+  }
+});
+
+it("checks every parent for stored history before any request that could resume a session", async () => {
+  const test = idleBoard({
+    agents: [agent("stored", OLD), agent("legacy", OLD)],
+    history: { stored: [OLD], legacy: [OLD] },
+  });
+  test.hasStoredHistory.mockResolvedValue(false);
+  try {
+    await test.board.start();
+    expect(test.calls()).toEqual(none);
+    expect(test.archive).not.toHaveBeenCalled();
+    expect(test.hasStoredHistory).toHaveBeenCalledExactlyOnceWith(
+      "fixture-host",
+      ["stored", "legacy"],
+    );
+    expect(test.board.snapshot().cards[0].issue).toBe("history-unavailable");
+    test.hasStoredHistory.mockResolvedValue(true);
+    test.advance(60001);
+    await test.board.refresh();
+    expect(test.archive).toHaveBeenCalledExactlyOnceWith("old");
+  } finally {
+    test.board.dispose();
+  }
+});
+
+it("does not query a provider when the timeline index is unreadable", async () => {
+  const test = idleBoard({
+    agents: [agent("parent", OLD, { archivedAt: RECENT })],
+  });
+  test.hasStoredHistory.mockRejectedValue(new Error("database locked"));
+  try {
+    await test.board.start();
+    expect(test.calls()).toEqual(none);
+    expect(test.archive).not.toHaveBeenCalled();
+    expect(test.board.snapshot().cards[0].issue).toBe("history-unavailable");
+  } finally {
+    test.board.dispose();
+  }
+});
+
+it.each(["unreadable", "missing", "busy", "recent"])(
+  "defers for an archived parent with a %s child",
+  async (problem) => {
+    const test = idleBoard({
+      agents: [agent("parent", OLD, { archivedAt: RECENT })],
+      children: {
+        parent:
+          problem === "missing"
+            ? []
+            : [child(RECENT, problem === "busy" ? "running" : "completed")],
+      },
+      history: {
+        parent: [OLD],
+        "parent/child": [problem === "recent" ? RECENT : OLD],
+      },
+      data: { tasks: [recordedTask(OLD)] },
+    });
+    if (problem === "unreadable")
+      test.subagentTimeline.mockImplementation(() => async () => {
+        throw new Error("unavailable");
+      });
+    try {
+      await test.board.start();
+      expect(test.calls().lists).toEqual(["parent"]);
+      expect(test.archive).not.toHaveBeenCalled();
+    } finally {
+      test.board.dispose();
+    }
+  },
+);
+
+it("falls back to each parent's activity only when its user time is absent", async () => {
+  const test = idleBoard({
+    agents: [
+      agent("known", RECENT, { lastUserMessageAt: OLD }),
+      agent("unknown", RECENT, { lastUserMessageAt: null }),
+    ],
+    history: { known: [OLD] },
+  });
+  try {
+    await test.board.start();
+    expect(test.calls()).toEqual(none);
+    expect(test.board.snapshot().cards[0].recheckAt).toBe(RECENT);
+    test.agents[1].lastUserMessageAt = OLD;
+    test.history.unknown = [OLD];
+    await test.board.refresh();
+    expect(test.archive).toHaveBeenCalledExactlyOnceWith("old");
+  } finally {
+    test.board.dispose();
+  }
+});
+
+it("defers on replay-stamped parent rows even after the metadata bound expires", async () => {
+  const test = idleBoard({
+    agents: [agent("parent", OLD, { archivedAt: RECENT })],
+    history: { parent: [OLD, RECENT] },
+  });
+  try {
+    await test.board.start();
+    expect(test.calls().timelines).toEqual(["parent"]);
+    expect(test.archive).not.toHaveBeenCalled();
+    expect(test.board.snapshot().cards[0].issue).toBe("conversation-unknown");
+  } finally {
+    test.board.dispose();
+  }
+});
+
+it("keeps an archived parent with an unreadable timeline out of archive", async () => {
+  const test = idleBoard({
+    agents: [agent("parent", OLD, { archivedAt: RECENT })],
+  });
+  test.refetch.mockRejectedValue(new Error("history unavailable"));
+  try {
+    await test.board.start();
+    expect(test.calls().timelines).toEqual(["parent"]);
     expect(test.archive).not.toHaveBeenCalled();
   } finally {
     test.board.dispose();
@@ -340,7 +496,9 @@ const setDone = (test: ReturnType<typeof idleBoard>, enabled: boolean) => {
 // Author review: the settings confirmation counts idle workspaces the server may recheck.
 it("lists an old idle workspace in the confirmation before the rule is enabled, and the scan then archives it", async () => {
   const test = idleBoard({
-    agents: [agent("parent", OLD)],
+    agents: [
+      agent("parent", RECENT, { lastUserMessageAt: OLD, archivedAt: RECENT }),
+    ],
     history: { parent: [OLD] },
     archive: false,
   });

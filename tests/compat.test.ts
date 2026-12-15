@@ -1,5 +1,9 @@
 import { EventEmitter } from "node:events";
-import { expect, it } from "vitest";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expect, it, vi } from "vitest";
 import { PaseoCompat, type IpcPort } from "../server/paseo-compat";
 
 function port() {
@@ -271,4 +275,42 @@ it("preserves the provider subagent identity and projected timestamps across raw
     ],
   });
   bridge.dispose();
+});
+
+it("requires a stored root timeline for every parent in the connected home", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "workboard-history-"));
+  const file = path.join(home, "paseo.db");
+  const bridge = new PaseoCompat(port().value);
+  vi.stubEnv("PASEO_HOME", home);
+  try {
+    writeFileSync(path.join(home, "server-id"), "fixture-host\n");
+    expect(await bridge.hasStoredHistory("other-host", ["stored"])).toBe(false);
+    await expect(
+      bridge.hasStoredHistory("fixture-host", ["stored"]),
+    ).rejects.toThrow();
+    expect(existsSync(file)).toBe(false);
+    const db = new DatabaseSync(file);
+    try {
+      await expect(
+        bridge.hasStoredHistory("fixture-host", ["stored"]),
+      ).rejects.toThrow();
+      db.exec(`CREATE TABLE timeline_scopes(agent_id TEXT, subagent_id TEXT);
+        INSERT INTO timeline_scopes VALUES ('stored', NULL), ('partial', 'child');`);
+      expect(await bridge.hasStoredHistory("fixture-host", ["stored"])).toBe(
+        true,
+      );
+      expect(
+        await bridge.hasStoredHistory("fixture-host", ["stored", "partial"]),
+      ).toBe(false);
+      expect(await bridge.hasStoredHistory("fixture-host", ["legacy"])).toBe(
+        false,
+      );
+    } finally {
+      db.close();
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    bridge.dispose();
+    rmSync(home, { recursive: true, force: true });
+  }
 });

@@ -345,6 +345,7 @@ const zh = {
   issues: {
     "no-conversation": "尚无对话",
     "conversation-unknown": "对话时间待核实",
+    "history-unavailable": "无法确认 Paseo 已保存历史，已延期归档以免唤醒会话",
     "labels-conflict": "标签冲突",
     "priority-labels-conflict": "优先级标签冲突，请重新选择优先级",
     "priority-sync-uncertain": "优先级写入结果未知，请刷新并重新选择优先级",
@@ -372,7 +373,7 @@ const zh = {
     "child-timeline-unreadable": "子 agent 时间线读取失败",
   },
   childrenNotListedIdle:
-    "Agent 处于空闲状态，刷新时不会唤醒它来列出 provider 子 agent；归档前才会检查",
+    "到期复查时才会列出空闲或已归档 Agent 的 provider 子 Agent",
   archiveConfirmedByUser: "归档结果已由用户确认",
   mutationErrors: {
     "card-order-changed": "列内任务顺序或成员已改变，请刷新后重试。",
@@ -885,6 +886,8 @@ const en: typeof zh = {
   issues: {
     "no-conversation": "No conversation yet",
     "conversation-unknown": "Conversation time needs verification",
+    "history-unavailable":
+      "Archive deferred to avoid resuming a session until stored history can be verified",
     "labels-conflict": "Label conflict",
     "priority-labels-conflict": "Priority label conflict; choose a priority",
     "priority-sync-uncertain":
@@ -915,7 +918,7 @@ const en: typeof zh = {
       "A provider child's timeline could not be read",
   },
   childrenNotListedIdle:
-    "The agent is idle, so a refresh does not wake it to list its provider children; they are checked before archive",
+    "Workboard checks provider children of idle and archived agents when an archive recheck is due",
   archiveConfirmedByUser: "Archive outcome confirmed by user",
   mutationErrors: {
     "card-order-changed":

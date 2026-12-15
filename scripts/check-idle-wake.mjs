@@ -151,15 +151,19 @@ try {
       0,
       `Workboard resumed ${wokenByWorkboard.length} idle Agents`,
     );
-    // Positive control: a client request does resume an Agent and is logged, so an empty
-    // result above cannot just mean this host words the line differently.
+    // A stored timeline can be read without a resume. Explicitly reload one seeded
+    // fixture as the positive control for the daemon log check.
     const agents = await client.fetchAgents({
       filter: { includeArchived: false },
       page: { limit: 50 },
     });
-    const first = agents.entries[0]?.agent;
+    const first = agents.entries.find(
+      ({ agent }) =>
+        agent.provider === FIXTURE &&
+        agent.cwd.startsWith(path.join(home, "idle-wake") + path.sep),
+    )?.agent;
     assert(first, "No seeded Agent to resume as a control");
-    await client.fetchAgentTimeline(first.id, { direction: "tail", limit: 5 });
+    await client.refreshAgent(first.id);
     await sleep(1500);
     const after = (await readFile(path.join(home, "daemon.log"), "utf8"))
       .split("\n")
@@ -174,7 +178,8 @@ try {
       after.some(
         (entry) =>
           entry.msg === "Agent resumed from persistence" &&
-          entry.clientId === "workboard-idle-wake-verify",
+          entry.clientId === "workboard-idle-wake-verify" &&
+          entry.agentId === first.id,
       ),
       "The control request did not log a resume; this host's log wording is not recognized",
     );

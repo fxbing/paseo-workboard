@@ -274,8 +274,8 @@ function providerHost(
   };
   return new PaseoHost(
     api as unknown as PaseoApi,
-    compat,
-    { serverId: "h", version: "0.15.2" },
+    Object.assign(compat, { hasStoredHistory: async () => true }),
+    { serverId: "h", version: "0.19.0" },
     changed,
   );
 }
@@ -1204,10 +1204,10 @@ it("does not reuse a complete child list when the parent becomes archived withou
       "complete",
     );
     parent.archivedAt = "2026-09-23T00:00:00.000Z";
-    expect((await host.inventory()).agents[0].childEnumeration).toBe("refused");
+    expect((await host.inventory()).agents[0].childEnumeration).toBe("skipped");
     invalidateChildListing(observers, "snapshot");
     const restored = await host.inventory();
-    expect(restored.agents[0].childEnumeration).toBe("refused");
+    expect(restored.agents[0].childEnumeration).toBe("skipped");
     expect(restored.agents.map((agent) => agent.id)).toContain(
       "parent/provider/child",
     );
@@ -1251,20 +1251,19 @@ it("keeps an archived parent off the periodic timeline path", async () => {
     const parent = (await host.inventory()).agents.find(
       (agent) => agent.id === "parent",
     );
-    expect(parent?.childEnumeration).toBe("refused");
+    expect(parent?.childEnumeration).toBe("skipped");
     expect(compat.subagents).not.toHaveBeenCalled();
     vi.setSystemTime(new Date("2026-09-23T00:02:00.000Z"));
     expect(
       (await host.inventory()).agents.find((agent) => agent.id === "parent")
         ?.childEnumeration,
-    ).toBe("refused");
+    ).toBe("skipped");
     expect(compat.subagents).not.toHaveBeenCalled();
     const periodic = await host.conversation(
       parent!,
       Date.parse("2026-08-04T00:00:00.000Z"),
     );
-    // Re-projecting an archived history costs seconds per read, so the periodic refresh
-    // stays on the recorded bounds and only the archive recheck asks for the timeline.
+    // Only the archive recheck asks for the stored timeline.
     expect(read).not.toHaveBeenCalled();
     expect(periodic).toEqual({
       displayAt: "2026-08-01T00:00:00.000Z",

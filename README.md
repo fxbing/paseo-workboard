@@ -6,7 +6,7 @@ A kanban board for [Paseo](https://paseo.sh) workspaces, from quick ideas to com
 
 Workboard brings active workspaces into one board, with one task per workspace. Capture an idea as a draft, create or attach a workspace when you start, and track progress in a board or grouped list. Task status stays under your control; an Agent finishing does **not** mark the task done.
 
-With Paseo 0.15.0 or later on both the daemon and client, install the reviewed version from the [official plugin directory](https://paseo.sh/plugins/fxbing/workboard).
+With Paseo 0.19.0 or later on both the daemon and client, install the reviewed version from the [official plugin directory](https://paseo.sh/plugins/fxbing/workboard).
 
 ```sh
 paseo plugin add fxbing/workboard
@@ -58,7 +58,7 @@ See the [archive guide](https://github.com/fxbing/paseo-workboard/blob/main/docs
 
 ## Installation
 
-Use Paseo 0.15.0 or later for both the daemon and the client app, as required by [paseo-plugin.json](paseo-plugin.json). Plugins run as trusted, unsandboxed code in the daemon; review the source before installing.
+Use Paseo 0.19.0 or later for both the daemon and the client app, as required by [paseo-plugin.json](paseo-plugin.json). Plugins run as trusted, unsandboxed code in the daemon; review the source before installing.
 
 You can also install directly from GitHub into the selected Paseo daemon.
 
@@ -108,7 +108,7 @@ Use the [isolated integration fixture](https://github.com/fxbing/paseo-workboard
 ## Limitations
 
 - Some label and workspace operations use an internal Paseo bridge that reuses the host session and validates responses. The manifest minimum does not guarantee compatibility with every later Paseo release; read the upgrade notes in [GitHub Releases](https://github.com/fxbing/paseo-workboard/releases) before upgrading.
-- Automatic archiving can stop Agents and terminals and may remove a managed worktree. Missing conversation evidence, incomplete child inventories, or unsafe state postpones it. The Archive page shows only Workboard automatic archives and defaults to completed records. Undo archive asks Paseo to restore an archived workspace; an already active workspace needs no native restore. Native restoration of a completed automatic archive syncs on refresh. Both paths pause automatic archiving until a subsequent group change. Recovery depends on the host’s retained directories and branches. See the [archive guide](https://github.com/fxbing/paseo-workboard/blob/main/docs/user-guide.md#archive-workspaces) for the safety checks and recovery options.
+- Automatic archiving can stop Agents and terminals and may remove a managed worktree. Workboard rechecks idle and archived Agents using stored Paseo timelines. It checks for these timelines in the daemon’s database in read-only mode before requesting history. Missing history, incomplete child inventories, or unsafe state postpone archive. The Archive page shows only Workboard automatic archives and defaults to completed records. Undo archive asks Paseo to restore an archived workspace; an already active workspace needs no native restore. Native restoration of a completed automatic archive syncs on refresh. Both paths pause automatic archiving until a subsequent group change. Recovery depends on the host’s retained directories and branches. See the [archive guide](https://github.com/fxbing/paseo-workboard/blob/main/docs/user-guide.md#archive-workspaces) for the safety checks and recovery options.
 - Labels, archive state, and sidebar pins can change outside Workboard. The host does not expose every atomic operation; uncertain outcomes require manual review instead of destructive retries.
 - The supported clients are the Paseo Web and Electron desktop UI; native mobile is not a supported target. The automated UI smoke suite targets Chromium. Electron, long-duration edge autoscroll, and `Escape` or blur during an active drag remain unverified. Those interactions are implemented, including drag cancellation.
 
