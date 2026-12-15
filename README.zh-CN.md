@@ -66,7 +66,7 @@ daemon 和客户端 App 均需要 Paseo 0.19.0 或更高版本，详见 [paseo-p
 paseo plugin install github:fxbing/paseo-workboard
 ```
 
-该命令跟随默认分支，可能包含比最新 [GitHub Release](https://github.com/fxbing/paseo-workboard/releases) 更新的改动。每个 Release 标记一个带升级说明的版本快照；升级前请阅读对应说明。在 Paseo 中启用 Plugins 后，从侧边栏打开 **Workboard**。
+该命令跟随默认分支，可能包含比最新 [GitHub Release](https://github.com/fxbing/paseo-workboard/releases) 更新的改动。每个 Release 标记一个带升级说明的版本快照；升级前请阅读对应说明。在 Paseo 中启用 Plugins。如果客户端询问是否允许运行 Workboard，请核对主机和插件 ID（`paseo-workboard`），确认无误后选择**允许**。然后从侧边栏打开 **Workboard**。
 
 Paseo 在受管理的安装和更新流程中检查候选插件的最低版本要求。daemon 版本过低时，会在替换正在运行的插件前拒绝更新；升级 Paseo 前可以继续使用已安装版本。检查前仍可能显示有更新，Paseo 不会自动选择历史兼容版本。客户端 App 单独检查自身版本，连接远程 daemon 时也需要同步升级客户端。直接修改本地插件目录后 Reload 不具备这项更新保护。
 

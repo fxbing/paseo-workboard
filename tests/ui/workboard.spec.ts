@@ -40,7 +40,19 @@ async function snapshotIfReady(): Promise<Board | null> {
 }
 
 async function openWorkboard(page: Page): Promise<void> {
+  // A host without projects can show setup above the plugin permission dialog.
+  await page.addLocatorHandler(
+    page.getByRole("button", { name: /^(Skip setup|跳过设置)$/ }),
+    (skip) => skip.click(),
+  );
   await page.goto("/");
+  // The compact layout presents the same prompt in a bottom sheet.
+  await page
+    .getByRole("dialog")
+    .or(page.getByRole("slider", { name: "Bottom Sheet", exact: true }))
+    .filter({ has: page.getByText(`Workboard (${pluginId})`, { exact: true }) })
+    .getByRole("button", { name: /^(Allow|允许)$/ })
+    .click();
   const sidebarItem = page.getByRole("button", {
     name: "Workboard",
     exact: true,
