@@ -662,6 +662,7 @@ export class PaseoHost implements Host {
       ...(idle ? { parentIdle: true } : {}),
       title: child.title,
       updatedAt: child.updatedAt,
+      archivedAt: child.archivedAt,
       lastUserMessageAt: null,
       activity:
         child.status === "running"

@@ -300,13 +300,14 @@ export class PaseoCompat {
             title: z.string().nullable(),
             status: z.enum(["running", "completed", "failed", "canceled"]),
             updatedAt: z.string(),
+            archivedAt: z.string().nullish(),
           }),
         ),
       })
       .parse(
         await this.request(
           "agent.provider_subagents.list.request",
-          { parentAgentId },
+          { parentAgentId, includeArchived: true },
           "agent.provider_subagents.list.response",
         ),
       );

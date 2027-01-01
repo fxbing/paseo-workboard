@@ -569,6 +569,8 @@ export class Workboard {
     const agentsByWorkspace = new Map<string, Agent[]>();
     for (const agent of this.inventory.agents) {
       if (!agent.workspaceId) continue;
+      // Archived provider children still count as conversation evidence, but stay off the card.
+      if (agent.subagentId && agent.archivedAt) continue;
       const agents = agentsByWorkspace.get(agent.workspaceId) ?? [];
       agents.push(agent);
       agentsByWorkspace.set(agent.workspaceId, agents);

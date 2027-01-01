@@ -26,6 +26,7 @@ export type FakeChild = {
   title: string | null;
   status: "running" | "completed" | "failed" | "canceled";
   updatedAt: string;
+  archivedAt?: string | null;
 };
 export const agent = (
   id: string,

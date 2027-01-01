@@ -402,6 +402,52 @@ it("does not query a provider when the timeline index is unreadable", async () =
   }
 });
 
+it("counts an unseen archived child's recent reply without showing its failure as current", async () => {
+  const test = idleBoard({
+    agents: [
+      agent("parent", RECENT, { lastUserMessageAt: OLD, archivedAt: RECENT }),
+    ],
+    children: { parent: [{ ...child(RECENT, "failed"), archivedAt: RECENT }] },
+    history: { parent: [OLD], "parent/child": [RECENT] },
+  });
+  try {
+    await test.board.start();
+    expect(test.archive).not.toHaveBeenCalled();
+    expect(test.calls().childTimelines).toEqual(["parent/child"]);
+    await test.board.refresh();
+    const card = test.board.snapshot().cards[0];
+    expect(card.recheckAt).toBe(RECENT);
+    expect(card.activity).toBe("idle");
+    expect(card.agents.map((a) => a.id)).toEqual(["parent"]);
+    expect((await test.host.currentInventory()).agents).toContainEqual(
+      expect.objectContaining({
+        id: "parent/provider/child",
+        archivedAt: RECENT,
+      }),
+    );
+  } finally {
+    test.board.dispose();
+  }
+});
+
+it("verifies a previously recorded archived child instead of treating it as missing", async () => {
+  const test = idleBoard({
+    agents: [
+      agent("parent", RECENT, { lastUserMessageAt: OLD, archivedAt: RECENT }),
+    ],
+    children: { parent: [{ ...child(OLD), archivedAt: RECENT }] },
+    history: { parent: [OLD], "parent/child": [OLD] },
+    data: { tasks: [recordedTask(OLD)] },
+  });
+  try {
+    await test.board.start();
+    expect(test.calls().childTimelines).toEqual(["parent/child"]);
+    expect(test.archive).toHaveBeenCalledExactlyOnceWith("old");
+  } finally {
+    test.board.dispose();
+  }
+});
+
 it.each(["unreadable", "missing", "busy", "recent"])(
   "defers for an archived parent with a %s child",
   async (problem) => {

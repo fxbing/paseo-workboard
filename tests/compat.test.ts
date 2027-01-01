@@ -248,6 +248,7 @@ it("preserves the provider subagent identity and projected timestamps across raw
   expect(JSON.parse(p.sent[0].data as string).message).toMatchObject({
     type: "agent.provider_subagents.list.request",
     parentAgentId: "parent",
+    includeArchived: true,
   });
   p.respond(0, "agent.provider_subagents.list.response", {
     parentAgentId: "parent",
@@ -259,6 +260,7 @@ it("preserves the provider subagent identity and projected timestamps across raw
         status: "completed",
         createdAt: "2026-08-01T00:00:00.000Z",
         updatedAt: "2026-08-02T00:00:00.000Z",
+        archivedAt: "2026-08-03T00:00:00.000Z",
         toolCallId: null,
       },
     ],
@@ -269,6 +271,7 @@ it("preserves the provider subagent identity and projected timestamps across raw
       title: "Worker",
       status: "completed",
       updatedAt: "2026-08-02T00:00:00.000Z",
+      archivedAt: "2026-08-03T00:00:00.000Z",
     },
   ]);
 

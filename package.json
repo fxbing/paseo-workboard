@@ -1,6 +1,6 @@
 {
   "name": "paseo-workboard",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A kanban board for Paseo workspaces that shows which agents are waiting and which PRs have failing CI.",
   "license": "MIT",
   "author": "fxbing",
