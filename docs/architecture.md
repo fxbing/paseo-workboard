@@ -103,9 +103,11 @@ Native archive may stop agents/terminals and remove a managed worktree. Workboar
 
 ## Compatibility boundary
 
-The public SDK does not expose every required operation. The compatibility module uses the plugin's existing authenticated IPC session for labels, pins, settings writes, bootstrap and selected history/record queries. It does not create a second login, replace credentials or modify Paseo.
+Workboard requires Paseo 0.23.0 or later for `server.paseo`, the plugin's service-account API. Workspace and Agent subscriptions and background checks outlive individual RPCs. A handler's `context.paseo` expires when the call ends.
 
-The manifest owns the minimum Paseo version. Raise it only when the implementation requires an API or protocol capability introduced in a newer stable release; SDK updates and plugin releases do not raise it automatically. Paseo 0.19.0 is the first stable host with persistent timelines and provider-child listing for archived parents. The client uses public UI, screen/sidebar and reactive locale interfaces. Code uses one current implementation without older-host alternatives. Plugin data migrations and current-protocol validation remain necessary.
+The public SDK does not expose every required operation. The compatibility module uses the plugin's existing authenticated IPC session for labels, pins, settings writes, bootstrap and selected history queries. It ignores both frames and close events carrying a `callScopeId` because they belong to individual calls. Before accessing the board, a bootstrap self-RPC checks that the manifest ID routes to this plugin instance. Workboard does not create a second login, replace credentials or modify Paseo.
+
+The manifest owns the minimum Paseo version. Raise it only when the implementation requires an API or protocol capability introduced in a newer stable release. SDK updates and plugin releases do not raise it automatically. The client uses public UI, screen/sidebar and reactive locale interfaces. Code uses one current implementation without older-host alternatives. Plugin data migrations and current-protocol validation remain necessary.
 
 Paseo checks the candidate manifest before replacing a managed installation. An incompatible daemon rejects the update while keeping the installed revision running; the app checks its own version before loading client contributions. This does not select a historical compatible release, protect directory edits followed by Reload, or roll back migrated plugin data.
 

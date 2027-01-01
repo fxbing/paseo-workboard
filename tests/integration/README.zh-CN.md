@@ -16,7 +16,7 @@ runner 会打包当前 checkout，将解包后的 tarball（不含开发依赖�
 
 升级测试会临时停用 Workboard，保存其 settings 文件，再写入固定的 schema 8 JSON 夹具，包含一个草稿及一个带合并草稿的已归档任务。启用插件会经过宿主的迁移与 JSON 校验；测试检查持久化记录，并 reload 插件确认记录仍然可用。继续其它测试前会恢复原 settings。夹具关闭自动归档和侧边栏置顶。
 
-集成套件之后，runner 还会检查 Workboard 不会唤醒空闲 Agent（`scripts/check-idle-wake.mjs`）：创建空闲的 fixture Agent，重启 daemon 使它们都未加载，让 Workboard 启动并完成一次定时期限检查，然后在 daemon 日志里出现 `clientId: plugin:paseo-workboard` 的 `Agent resumed from persistence` 时判定失败。读取已保存的时间线可以不加载 provider，因此脚本会显式重新加载一个测试 Agent，并要求日志中有该 Agent 的恢复记录作为对照。fixture provider 没有 provider 子 Agent，空闲 parent 的子 Agent 只由单元测试覆盖；套件的 Agent 总是刚创建的，所以在真实时钟下也无法端到端归档空闲 fixture。
+集成套件结束后，`scripts/check-idle-wake.mjs` 会检查 Workboard 是否唤醒了空闲 Agent。脚本创建空闲的 fixture Agent，重启 daemon 使它们都未加载，再等 Workboard 启动并完成一次定时期限检查。如果 daemon 为 Workboard 主会话（`plugin:paseo-workboard`）或任一 RPC 作用域（`plugin:paseo-workboard:scope:…`）记录了 `Agent loaded from stored record`，检查失败。读取已保存的时间线可以不加载 provider，因此脚本会显式重新加载一个测试 Agent，并要求日志中有该 Agent 的加载记录作为对照。fixture provider 没有 provider 子 Agent，空闲 parent 的子 Agent 只由单元测试覆盖。套件的 Agent 总是刚创建的，所以在真实时钟下也无法端到端归档空闲 fixture。
 
 因此 runner 随后会以 `WORKBOARD_TEST_CLOCK_OFFSET_MS`（40 天）重启 daemon，再运行一遍套件（此模式只运行端到端归档组），带 `--ui` 时再运行浏览器测试。偏移只影响 Workboard 自己的时钟，使空闲和已归档 fixture Agent 的对话都超过等待期限；它只在 Paseo home 是带 `.paseo-workboard-integration` 标记的临时目录时生效，否则静默使用真实时钟。要在自己带标记的测试 home 里运行该组，请用该变量启动 daemon，并为 `npm run test:integration` 导出同一变量；不要对个人 daemon 设置它。
 

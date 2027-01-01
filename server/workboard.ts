@@ -780,7 +780,7 @@ export class Workboard {
         }
         task.title = workspace.name;
         task.projectId = workspace.projectId;
-        task.projectName = workspace.projectDisplayName;
+        task.projectName = workspace.projectDisplayName ?? "";
         if (!(task.binding?.target.kind === "new")) {
           const priority = resolvePriority(
             workspace.labels,

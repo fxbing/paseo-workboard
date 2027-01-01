@@ -3,15 +3,12 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { defineRpc } from "@getpaseo/plugin";
-import type {
-  PluginHandlerContext,
-  PluginServerContext,
-} from "@getpaseo/plugin/server";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import type { TimelineReader } from "./conversations";
 
 // Derive host types through the public SDK so a published plugin needs no client package at runtime.
-export type PaseoApi = PluginHandlerContext["paseo"];
+export type PaseoApi = PluginServerContext["paseo"];
 
 export const PLUGIN_ID = "paseo-workboard";
 export interface IpcPort {
@@ -59,6 +56,7 @@ export class PaseoCompat {
   private receive = (raw: unknown): void => {
     if (!raw || typeof raw !== "object") return;
     const outer = raw as Record<string, unknown>;
+    if (outer.callScopeId !== undefined) return;
     if (outer.type === "paseo_close") {
       this.rejectAll("Paseo disconnected");
       this.notify("disconnected");
@@ -353,12 +351,12 @@ export class PaseoCompat {
         input: z.object({ nonce: z.string() }),
         output: z.boolean(),
       }),
-      (input, context) => {
+      (input) => {
         if (input.nonce !== this.nonce)
           throw new Error(
             "Workboard installation mismatch; use the manifest plugin ID",
           );
-        api = context.paseo;
+        api = server.paseo;
         return true;
       },
     );

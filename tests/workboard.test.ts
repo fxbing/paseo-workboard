@@ -19,6 +19,24 @@ const pullRequest = {
   reviewDecision: "changes_requested" as const,
 };
 
+it("starts with a workspace that has no project", async () => {
+  const { board, inventory } = fixture();
+  inventory.workspaces.push({
+    ...workspace("standalone"),
+    projectId: null,
+    projectDisplayName: null,
+    projectKind: null,
+  });
+  try {
+    await board.start();
+    expect(board.snapshot().cards).toMatchObject([
+      { workspaceId: "standalone", projectId: null, projectName: "" },
+    ]);
+  } finally {
+    board.dispose();
+  }
+});
+
 it("imports unlabeled workspaces into Inbox while drafts and explicit To do labels stay in To do", async () => {
   const { board, inventory, host } = fixture();
   inventory.workspaces.push(

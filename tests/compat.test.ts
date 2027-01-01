@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { expect, it, vi } from "vitest";
 import { PaseoCompat, type IpcPort } from "../server/paseo-compat";
 
@@ -167,6 +168,48 @@ it.each([
     bridge.dispose();
   },
 );
+it("keeps the plugin session connected while a call scope opens and closes", async () => {
+  const p = port();
+  const bridge = new PaseoCompat(p.value);
+  const change = vi.fn();
+  bridge.onChange(change);
+  const pending = bridge.invoke("workboard.bootstrap", {});
+  p.events.emit("message", {
+    type: "paseo_frame",
+    callScopeId: "call",
+    isBinary: false,
+    data: JSON.stringify({
+      type: "session",
+      message: { type: "status", payload: { status: "server_info" } },
+    }),
+  });
+  p.events.emit("message", { type: "paseo_close", callScopeId: "call" });
+  p.respond(0, "plugin.rpc.invoke.response", { output: true });
+  await expect(pending).resolves.toBe(true);
+  expect(change).not.toHaveBeenCalled();
+  bridge.dispose();
+});
+it("bootstraps with the plugin API that outlives the calling handler", async () => {
+  const bridge = new PaseoCompat(port().value);
+  const handle = vi.fn();
+  const server = {
+    handle,
+    paseo: { id: "plugin" },
+  } as unknown as PluginServerContext;
+  const bootstrap = bridge.installBootstrap(server);
+  const [rpc, handler] = handle.mock.calls[0];
+  vi.spyOn(bridge, "identity").mockResolvedValue({
+    serverId: "host",
+    version: "0.23.0",
+  });
+  vi.spyOn(bridge, "invoke").mockImplementation(async (method, input) => {
+    expect(method).toBe(rpc.name);
+    return handler(input, { paseo: { id: "caller" } });
+  });
+  expect(() => handler({ nonce: "other" })).toThrow("installation mismatch");
+  await expect(bootstrap()).resolves.toBe(server.paseo);
+  bridge.dispose();
+});
 it("rejects a closed session request and resumes only after the host restores its session", async () => {
   const p = port();
   const bridge = new PaseoCompat(p.value);

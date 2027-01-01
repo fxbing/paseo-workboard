@@ -2,7 +2,7 @@
   "id": "paseo-workboard",
   "description": "A kanban board for Paseo workspaces that shows which agents are waiting and which PRs have failing CI.",
   "requirements": {
-    "paseo": ">=0.19.0"
+    "paseo": ">=0.23.0"
   },
   "name": "Workboard",
   "icon": "images/icon.png",

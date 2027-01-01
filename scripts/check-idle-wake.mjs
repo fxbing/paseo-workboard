@@ -139,13 +139,15 @@ try {
       /\((\d+) records?\)/.exec(lines[restart].msg)?.[1] ?? "0",
     );
     assert(loaded >= TITLES.length, `Only ${loaded} Agents were on disk`);
-    const resumes = (from) =>
-      lines
-        .slice(from)
-        .filter((entry) => entry.msg === "Agent resumed from persistence");
-    const wokenByWorkboard = resumes(restart).filter(
-      (entry) => entry.clientId === "plugin:paseo-workboard",
-    );
+    const isLoad = (entry) => entry.msg === "Agent loaded from stored record";
+    const wokenByWorkboard = lines
+      .slice(restart)
+      .filter(
+        (entry) =>
+          isLoad(entry) &&
+          (entry.clientId === `plugin:${PLUGIN}` ||
+            entry.clientId?.startsWith(`plugin:${PLUGIN}:scope:`)),
+      );
     assert.equal(
       wokenByWorkboard.length,
       0,
@@ -175,13 +177,15 @@ try {
         }
       });
     assert(
-      after.some(
-        (entry) =>
-          entry.msg === "Agent resumed from persistence" &&
-          entry.clientId === "workboard-idle-wake-verify" &&
-          entry.agentId === first.id,
-      ),
-      "The control request did not log a resume; this host's log wording is not recognized",
+      after
+        .slice(restart)
+        .some(
+          (entry) =>
+            isLoad(entry) &&
+            entry.clientId === "workboard-idle-wake-verify" &&
+            entry.agentId === first.id,
+        ),
+      "The control request did not log an Agent load",
     );
     console.log(
       `Workboard resumed 0 of ${loaded} idle Agents across its start and a periodic deadline check.`,

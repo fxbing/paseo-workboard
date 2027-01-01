@@ -2,7 +2,6 @@ import { expect, it, vi } from "vitest";
 import type {
   PaseoApi,
   PaseoAgent,
-  OwnedSubscription,
   SubscriptionObserver,
 } from "@getpaseo/client";
 import { allPages, PaseoHost } from "../server/host";
@@ -227,17 +226,16 @@ function providerHost(
   workspaces: () => Workspace[] = () => [workspace("w1")],
 ) {
   const release = vi.fn(async () => {});
-  const subscribe = (snapshot: unknown = { subscriptionId: "s" }) =>
-    ({
-      ready: Promise.resolve({ subscriptionId: "s" }),
-      subscriptionId: "s",
-      release,
-      subscribe: (observer: SubscriptionObserver<unknown>) => {
-        observers.push(observer);
-        observer.snapshot(snapshot);
-        return () => {};
-      },
-    }) as OwnedSubscription<unknown>;
+  const subscribe = (snapshot: unknown = { subscriptionId: "s" }) => ({
+    ready: Promise.resolve({ subscriptionId: "s" }),
+    subscriptionId: "s",
+    release,
+    subscribe: (observer: SubscriptionObserver<unknown>) => {
+      observers.push(observer);
+      observer.snapshot(snapshot);
+      return () => {};
+    },
+  });
   const api = {
     observeEvents: () => subscribe(),
     workspaces: {

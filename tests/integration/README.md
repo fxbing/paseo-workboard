@@ -26,13 +26,14 @@ validation; the test checks persisted records and reloads the plugin to verify
 they remain usable. It restores the original settings before continuing. The
 fixture disables automatic archive and sidebar pinning.
 
-After the integration suite, the runner also checks that Workboard does not
-resume idle Agents (`scripts/check-idle-wake.mjs`): it seeds idle fixture
-Agents, restarts the daemon so none is loaded, lets Workboard start and run a
-periodic deadline check, and fails if the daemon log shows an `Agent resumed from
-persistence` for `clientId: plugin:paseo-workboard`. The script explicitly reloads one seeded
-fixture and requires a matching resume log for that Agent. Reading an already
-stored timeline can leave the provider unloaded. The fixture provider has no provider
+After the integration suite, `scripts/check-idle-wake.mjs` checks that Workboard
+leaves idle Agents unloaded. It seeds fixture Agents, restarts the daemon and
+waits for Workboard to start and run a periodic deadline check. The check fails
+if the daemon logs `Agent loaded from stored record` for the Workboard session
+(`plugin:paseo-workboard`) or any of its RPC scopes (`plugin:paseo-workboard:scope:…`).
+Reading a stored timeline can leave the provider unloaded, so the script explicitly
+reloads one fixture and requires a matching log entry for that Agent as a positive
+control. The fixture provider has no provider
 children, so children of an idle parent are covered only by unit tests, and the
 suite cannot archive an idle fixture end to end on the real clock because its
 Agents are always recent.
