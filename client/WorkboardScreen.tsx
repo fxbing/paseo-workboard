@@ -3625,10 +3625,7 @@ export function mutationErrorText(
     ...t.bootErrors,
     [CANCEL_BINDING_BUSY_ERROR_CODE]: t.cancelBindingBusy,
   };
-  const message = error.message.replace(
-    /^Request failed: (.*) requestType=plugin\.rpc\.invoke\.request code=handler_error$/,
-    "$1",
-  );
+  const message = error.message.replace(/^Request failed: /, "");
   return Object.hasOwn(messages, message)
     ? messages[message]
     : t.confirmationFailed;
